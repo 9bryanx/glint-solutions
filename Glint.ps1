@@ -1148,6 +1148,20 @@ function Get-Glass([int]$Radius, [int]$Depth, [string]$Kind, [int]$Shadow) {
     $out
 }
 
+# Animations follow the "Animation effects" switch in Windows Settings, and stay off where the PC has no graphics acceleration.
+$Motion = [Windows.SystemParameters]::ClientAreaAnimation -and ([Windows.Media.RenderCapability]::Tier -shr 16) -ge 1
+# Writes a trigger that eases values there and back. Used in the XAML below as
+# @when(property; part.what from to milliseconds, ...) where what is Opacity, X or Scale.
+function Get-When([string]$Property, [string]$Moves) {
+    $paths = @{ Opacity = @('Opacity'); X = @('(UIElement.RenderTransform).(TranslateTransform.X)'); Scale = @('(UIElement.RenderTransform).(ScaleTransform.ScaleX)', '(UIElement.RenderTransform).(ScaleTransform.ScaleY)'); Wide = @('(UIElement.RenderTransform).(ScaleTransform.ScaleX)') }
+    $board = { param($to) '<BeginStoryboard><Storyboard>' + (-join ($Moves -split ',' | ForEach-Object {
+        $part, $from, $end, $ms = $_.Trim() -split ' '; $name, $what = $part -split '\.'
+        if (-not $Motion) { $ms = 0 }
+        foreach ($path in $paths[$what]) { '<DoubleAnimation Storyboard.TargetName="{0}" Storyboard.TargetProperty="{1}" To="{2}" Duration="0:0:0.{3:000}"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>' -f $name, $path, $(if ($to) { $end } else { $from }), [int]$ms }
+    })) + '</Storyboard></BeginStoryboard>' }
+    '<Trigger Property="{0}" Value="True"><Trigger.EnterActions>{1}</Trigger.EnterActions><Trigger.ExitActions>{2}</Trigger.ExitActions></Trigger>' -f $Property, (& $board $true), (& $board $false)
+}
+
 $Layout = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -1188,10 +1202,10 @@ $Layout = @'
       <Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="20,0"/>
       <Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid x:Name="g">@glass(16,5,blue,40)<ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+        <Grid x:Name="g" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Grid.RenderTransform>@glass(16,5,blue,40)<ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Opacity" Value="0.88"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="g" Property="Opacity" Value="0.7"/></Trigger>
+          @when(IsMouseOver; g.Opacity 1 0.86 140)
+          @when(IsPressed; g.Scale 1 0.95 90)
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -1199,10 +1213,11 @@ $Layout = @'
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="12,7"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="b" Background="Transparent" CornerRadius="14" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <Grid x:Name="b" Background="Transparent" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Grid.RenderTransform><Border x:Name="h" Background="{DynamicResource Hover}" CornerRadius="14" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
+          @when(IsMouseOver; h.Opacity 0 1 140)
+          @when(IsPressed; b.Scale 1 0.95 90)
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -1210,8 +1225,8 @@ $Layout = @'
     <Style x:Key="Caption" TargetType="Button">
       <Setter Property="Width" Value="40"/><Setter Property="Height" Value="36"/><Setter Property="Focusable" Value="False"/><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="b" Background="Transparent" CornerRadius="12"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="#D5E1E8" StrokeThickness="1.1" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#24FFFFFF"/></Trigger></ControlTemplate.Triggers>
+        <Grid Background="Transparent"><Border x:Name="h" Background="#24FFFFFF" CornerRadius="12" Opacity="0"/><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="#D5E1E8" StrokeThickness="1.1" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+        <ControlTemplate.Triggers>@when(IsMouseOver; h.Opacity 0 1 140)</ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
@@ -1219,24 +1234,25 @@ $Layout = @'
       <Setter Property="GroupName" Value="Nav"/><Setter Property="Height" Value="36"/><Setter Property="Margin" Value="0,0,0,8"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13.5"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Grid Background="Transparent"><Grid x:Name="g" Visibility="Collapsed">@glass(18,5,clear,40)</Grid>
+        <Grid Background="Transparent">
           <StackPanel Orientation="Horizontal" Margin="15,0,0,0" VerticalAlignment="Center">
             <Path Style="{StaticResource Icon}" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{TemplateBinding Foreground}"/>
             <ContentPresenter Margin="13,0,0,0" VerticalAlignment="Center"/>
           </StackPanel></Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
-          <Trigger Property="IsChecked" Value="True"><Setter TargetName="g" Property="Visibility" Value="Visible"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Tab" TargetType="RadioButton">
       <Setter Property="GroupName" Value="Tab"/><Setter Property="Margin" Value="0,0,30,0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="14"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <StackPanel Background="Transparent"><ContentPresenter Margin="0,4,0,6"/><Border x:Name="u" Height="2" CornerRadius="1" Background="Transparent"/></StackPanel>
+        <StackPanel Background="Transparent"><ContentPresenter Margin="0,4,0,6"/><Border x:Name="u" Height="2" CornerRadius="1" Background="{DynamicResource Accent}" RenderTransformOrigin="0.5,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0"/></Border.RenderTransform></Border></StackPanel>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
-          <Trigger Property="IsChecked" Value="True"><Setter TargetName="u" Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          @when(IsChecked; u.Wide 0 1 200)
+          <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -1246,11 +1262,11 @@ $Layout = @'
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <Grid Width="42" Height="22" Background="Transparent">
           <Grid x:Name="off">@glass(11,3,clear,0)</Grid>
-          <Grid x:Name="on" Visibility="Collapsed"><Border Margin="-3" CornerRadius="14" Background="#702A7BFF"><Border.Effect><BlurEffect Radius="16"/></Border.Effect></Border>@glass(11,3,blue,0)</Grid>
-          <Ellipse x:Name="k" Width="16" Height="16" Fill="#A8FFFFFF" HorizontalAlignment="Left" Margin="3,0"/>
+          <Grid x:Name="on" Opacity="0"><Border Margin="-3" CornerRadius="14" Background="#702A7BFF"><Border.Effect><BlurEffect Radius="16"/></Border.Effect></Border>@glass(11,3,blue,0)</Grid>
+          <Ellipse x:Name="k" Width="16" Height="16" Fill="#F8FBFF" Opacity="0.68" HorizontalAlignment="Left" Margin="3,0"><Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform></Ellipse>
         </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsChecked" Value="True"><Setter TargetName="on" Property="Visibility" Value="Visible"/><Setter TargetName="off" Property="Visibility" Value="Collapsed"/><Setter TargetName="k" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="k" Property="Fill" Value="#F4F9FF"/></Trigger>
+          @when(IsChecked; on.Opacity 0 1 180, off.Opacity 1 0 180, k.Opacity 0.68 1 180, k.X 0 20 180)
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -1260,11 +1276,11 @@ $Layout = @'
         <Grid Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Grid Width="18" Height="18" VerticalAlignment="Center">
             <Border CornerRadius="6" Background="#16FFFFFF" BorderBrush="#80FFFFFF" BorderThickness="1"/>
-            <Grid x:Name="on" Visibility="Collapsed">@glass(6,2,blue,0)<Path Data="M4.5,9 L8,12.3 L13.5,5.8" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Grid>
+            <Grid x:Name="on" Opacity="0" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform ScaleX="0.6" ScaleY="0.6"/></Grid.RenderTransform>@glass(6,2,blue,0)<Path Data="M4.5,9 L8,12.3 L13.5,5.8" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Grid>
           </Grid>
           <ContentPresenter Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"/>
         </Grid>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="on" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+        <ControlTemplate.Triggers>@when(IsChecked; on.Opacity 0 1 130, on.Scale 0.6 1 160)</ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Input" TargetType="TextBox">
@@ -1321,8 +1337,13 @@ $Layout = @'
     <Ellipse Width="420" Height="330" Margin="-105,-86,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Grid.ColumnSpan="2" IsHitTestVisible="False"><Ellipse.Fill><RadialGradientBrush><GradientStop Offset="0" Color="#700C141B"/><GradientStop Offset="1" Color="#000C141B"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
 
     <StackPanel Margin="32,24,0,0">
-      <Image x:Name="Logo" Width="148" Height="108" HorizontalAlignment="Left" Margin="-2,0,0,30" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-      <StackPanel Width="154" HorizontalAlignment="Left">
+      <Grid Width="148" Height="108" HorizontalAlignment="Left" Margin="-2,0,0,30" IsHitTestVisible="False">
+        <Image x:Name="Logo" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <Rectangle x:Name="Glint" Visibility="Collapsed"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0.3" EndPoint="1,0.7"><LinearGradientBrush.RelativeTransform><TranslateTransform x:Name="GlintX" X="-0.7"/></LinearGradientBrush.RelativeTransform><GradientStop Offset="0.36" Color="#00FFFFFF"/><GradientStop Offset="0.5" Color="#D8FFFFFF"/><GradientStop Offset="0.64" Color="#00FFFFFF"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+      </Grid>
+      <Grid Width="154" HorizontalAlignment="Left">
+       <Grid x:Name="NavGlow" Height="36" VerticalAlignment="Top" IsHitTestVisible="False"><Grid.RenderTransform><TranslateTransform x:Name="NavY"/></Grid.RenderTransform>@glass(18,5,clear,40)</Grid>
+       <StackPanel>
         <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" Content="Overview" Tag="M3,11 L12,3 L21,11 M5,10 V21 H19 V10"/>
         <RadioButton x:Name="NavTweaks" Style="{StaticResource Nav}" Content="Tweaks" Tag="M3,7 H13 M19,7 H21 M3,17 H5 M11,17 H21 M16,4 A3,3 0 1 0 16,10 A3,3 0 1 0 16,4 M8,14 A3,3 0 1 0 8,20 A3,3 0 1 0 8,14"/>
         <RadioButton x:Name="NavNvidia" Visibility="Collapsed" Style="{StaticResource Nav}" Content="NVIDIA" Tag="M7,7 H17 V17 H7 Z M10,3 V7 M14,3 V7 M10,17 V21 M14,17 V21 M3,10 H7 M3,14 H7 M17,10 H21 M17,14 H21"/>
@@ -1331,7 +1352,8 @@ $Layout = @'
         <RadioButton x:Name="NavStartup" Style="{StaticResource Nav}" Content="Startup" Tag="M12,3 V12 M7,6 A8,8 0 1 0 17,6"/>
         <RadioButton x:Name="NavClean" Style="{StaticResource Nav}" Content="Clean up" Tag="M12,3 L14,10 L21,12 L14,14 L12,21 L10,14 L3,12 L10,10 Z"/>
         <RadioButton x:Name="NavActivity" Style="{StaticResource Nav}" Content="Activity" Tag="M3,12 H8 L10,5 L14,19 L16,12 H21"/>
-      </StackPanel>
+       </StackPanel>
+      </Grid>
     </StackPanel>
 
     <Grid Grid.Column="1" Margin="36,36,0,0">
@@ -1352,12 +1374,12 @@ $Layout = @'
                   <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#FFFFFF" Margin="1,2,7,0"/><TextBlock Text="Memory" Style="{StaticResource Quiet}"/></StackPanel></StackPanel>
               </StackPanel>
               <Border Grid.Row="1" Margin="0,10,0,0" BorderBrush="#26FFFFFF" BorderThickness="0,0,0,1">
-                <Canvas x:Name="Chart" ToolTip="Last 60 seconds" Background="Transparent">
+                <Canvas x:Name="Chart" ToolTip="Last 60 seconds" Background="Transparent"><Canvas><Canvas.RenderTransform><TranslateTransform x:Name="ChartX"/></Canvas.RenderTransform>
                   <Path x:Name="CpuArea"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Offset="0" Color="#663B8DFF"/><GradientStop Offset="1" Color="#003B8DFF"/></LinearGradientBrush></Path.Fill></Path>
                   <Path x:Name="MemLine" Stroke="#B0FFFFFF" StrokeThickness="1.5"/>
                   <Path x:Name="CpuGlow" Stroke="#3B8DFF" StrokeThickness="5" Opacity="0.55"><Path.Effect><BlurEffect Radius="10"/></Path.Effect></Path>
                   <Path x:Name="CpuLine" Stroke="#6DB2FF" StrokeThickness="2"/>
-                </Canvas>
+                </Canvas></Canvas>
               </Border>
             </Grid>
           </ContentControl>
@@ -1451,6 +1473,7 @@ $Layout = @'
     <Grid x:Name="Bar" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,36,24" MinHeight="54" Visibility="Collapsed">
       @glass(27,6,solid,100)
       <StackPanel Orientation="Horizontal" Margin="26,10,14,10" VerticalAlignment="Center">
+        <Path x:Name="BarDone" Data="M1,6 L5.5,10.5 L14,1.5" Stroke="{DynamicResource Accent}" StrokeThickness="2" StrokeDashArray="10,10" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed"/>
         <StackPanel VerticalAlignment="Center" Margin="0,0,22,0">
           <TextBlock x:Name="BarText" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="470"/>
           <Grid x:Name="BarTrack" Height="3" Margin="0,7,0,1" HorizontalAlignment="Left" Width="260" Visibility="Collapsed">
@@ -1466,7 +1489,7 @@ $Layout = @'
 
     <!-- Review: everything about to change, before anything does -->
     <Grid x:Name="Review" Grid.ColumnSpan="2" Background="#B0101820" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
-      <Grid Width="540" MaxHeight="560" Margin="0,50" HorizontalAlignment="Center" VerticalAlignment="Center">@glass(28,7,solid,100)
+      <Grid Width="540" MaxHeight="560" Margin="0,50" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform x:Name="ReviewScale"/></Grid.RenderTransform>@glass(28,7,solid,100)
         <DockPanel Margin="32,26,24,24">
           <TextBlock x:Name="ReviewTitle" DockPanel.Dock="Top" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="20" FontWeight="SemiBold"/>
           <TextBlock x:Name="ReviewSub" DockPanel.Dock="Top" Style="{StaticResource Quiet}" Margin="0,5,8,14"/>
@@ -1485,6 +1508,7 @@ $Layout = @'
 </Window>
 '@
 $Layout = [regex]::Replace($Layout, '@glass\((\d+),(\d+),(\w+),(\d+)\)', { param($m) Get-Glass $m.Groups[1].Value $m.Groups[2].Value $m.Groups[3].Value $m.Groups[4].Value })
+$Layout = [regex]::Replace($Layout, '@when\((\w+); ([^)]+)\)', { param($m) Get-When $m.Groups[1].Value $m.Groups[2].Value })
 [xml]$Xaml = $Layout
 # endregion
 
@@ -1510,7 +1534,7 @@ if ($IconBytes) { $Window.Icon = ConvertTo-Image $IconBytes }
 $Build   = [int](Get-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'CurrentBuildNumber').Value
 $NvNow   = @{}      # NVIDIA setting id -> value right now
 $HasNvidia = [GlintGraphics]::HasNvidia()
-$State   = @{ Page = 'Overview'; Review = $null; LastRead = [DateTime]::MinValue; Notice = $null; TrialEnd = $null; Trial = @(); TrialOthers = @(); Retry = $null; Confirm = $false; Loaded = @{}; Tab = 'Speed'; Loading = $false }
+$State   = @{ Page = 'Overview'; Review = $null; LastRead = [DateTime]::MinValue; Notice = $null; TrialEnd = $null; Trial = @(); TrialOthers = @(); Retry = $null; Confirm = $false; Loaded = @{}; Tab = 'Speed'; Loading = $false; Fill = 0; Done = $null }
 $Monitors  = [ordered]@{}   # NVIDIA page row name -> display
 $NvCurrent = @{}   # NVIDIA row name -> option in use
 $Boxes   = @{ Nvidia = [ordered]@{}; Tweaks = [ordered]@{}; Apps = [ordered]@{}; Remove = [ordered]@{}; Clean = [ordered]@{} }
@@ -1518,6 +1542,61 @@ $Current = @{}      # tweak id -> is it on right now
 $Sizes   = @{}      # clean-up id -> bytes
 $Jobs    = [Collections.ArrayList]::new()
 $History = @{ Cpu = [Collections.Generic.List[double]]::new(); Mem = [Collections.Generic.List[double]]::new() }
+
+# --- motion
+# Eases a number from one value to another. The real value is set at once, so nothing ever depends on the animation finishing.
+function Move-Smooth($Target, $Property, [double]$From, [double]$To, [int]$Ms, [int]$Wait, [int]$Fps, [scriptblock]$Then) {
+    $Target.SetValue($Property, $To)
+    if (-not $Motion) { $Target.BeginAnimation($Property, $null); if ($Then) { & $Then }; return }
+    $a = New-Object Windows.Media.Animation.DoubleAnimation
+    $a.From = $From; $a.To = $To; $a.FillBehavior = 'Stop'
+    $a.Duration = New-Object Windows.Duration ([TimeSpan]::FromMilliseconds($Ms)); $a.BeginTime = [TimeSpan]::FromMilliseconds($Wait)
+    $a.EasingFunction = New-Object Windows.Media.Animation.CubicEase
+    if ($Fps) { [Windows.Media.Animation.Timeline]::SetDesiredFrameRate($a, $Fps) }
+    if ($Then) { $a.Add_Completed($Then) }
+    $Target.BeginAnimation($Property, $a)
+}
+$Slide = @{ Opacity = [Windows.UIElement]::OpacityProperty; X = [Windows.Media.TranslateTransform]::XProperty; Y = [Windows.Media.TranslateTransform]::YProperty }
+function Enter-Smooth($Target, [double]$Rise, [int]$Ms) {
+    if ($Target.RenderTransform -isnot [Windows.Media.TranslateTransform] -or $Target.RenderTransform.IsFrozen) { $Target.RenderTransform = New-Object Windows.Media.TranslateTransform }
+    Move-Smooth $Target $Slide.Opacity 0 1 $Ms
+    Move-Smooth $Target.RenderTransform $Slide.Y $Rise 0 $Ms
+}
+# The bar and the review pop-up fade out before they are taken away. They stop taking clicks straight away.
+$Leaving = @{}
+$Gone = @{
+    Bar    = { if ($Leaving.Bar)    { $Leaving.Remove('Bar');    $UI.Bar.Visibility = 'Collapsed' } }
+    Review = { if ($Leaving.Review) { $Leaving.Remove('Review'); $UI.Review.Visibility = 'Collapsed' } }
+}
+function Hide-Smooth([string]$Name) {
+    if ($UI[$Name].Visibility -ne 'Visible' -or $Leaving[$Name]) { return }
+    $Leaving[$Name] = $true; $UI[$Name].IsHitTestVisible = $false
+    Move-Smooth $UI[$Name] $Slide.Opacity $UI[$Name].Opacity 0 130 0 0 $Gone[$Name]
+}
+function Show-Smooth([string]$Name, [double]$Rise) {
+    if ($UI[$Name].Visibility -eq 'Visible' -and -not $Leaving[$Name]) { return }
+    $Leaving.Remove($Name); $UI[$Name].Visibility = 'Visible'; $UI[$Name].IsHitTestVisible = $true
+    Enter-Smooth $UI[$Name] $Rise 200
+}
+function Set-Progress([double]$Width) {
+    if ($Width -eq $State.Fill) { return }
+    $from = if ($Width -lt $State.Fill) { $Width } else { $UI.BarFill.Width }
+    $State.Fill = $Width
+    Move-Smooth $UI.BarFill ([Windows.FrameworkElement]::WidthProperty) $from $Width 350
+}
+# The tick is only for a job that ran to the end without a problem.
+function Update-DoneMark {
+    $done = $State.Notice -and [object]::ReferenceEquals($State.Notice, $State.Done) -and -not $Sync.Busy -and -not $State.TrialEnd
+    if (-not $done) { $UI.BarDone.Visibility = 'Collapsed' }
+    elseif ($UI.BarDone.Visibility -ne 'Visible') { $UI.BarDone.Visibility = 'Visible'; Move-Smooth $UI.BarDone ([Windows.Shapes.Shape]::StrokeDashOffsetProperty) 10 0 420 }
+}
+function Start-LogoGlint {
+    if (-not $Motion -or -not $UI.Logo.Source) { $UI.Logo.Opacity = 1; return }
+    Move-Smooth $UI.Logo $Slide.Opacity 0 1 700
+    $mask = New-Object Windows.Media.ImageBrush $UI.Logo.Source; $mask.Stretch = 'Uniform'
+    $UI.Glint.OpacityMask = $mask; $UI.Glint.Visibility = 'Visible'
+    Move-Smooth $UI.GlintX $Slide.X -0.7 0.7 1900 450 0 { $UI.Glint.Visibility = 'Collapsed' }
+}
 
 # --- small builders
 function New-Text([string]$Text, [string]$Style, [string]$Color) {
@@ -1606,7 +1685,7 @@ function Complete-Work {
             if (-not $j.Quiet) { $result = @([pscustomobject]@{ Message = $why.Message; After = @(); Failed = 1 }) }
         }
         $j.PS.Runspace.Dispose(); $j.PS.Dispose()
-        if (-not $j.Quiet) { $Sync.Busy = $false; $State.Notice = $result | Select-Object -Last 1 }
+        if (-not $j.Quiet) { $Sync.Busy = $false; $State.Notice = $result | Select-Object -Last 1; $State.Done = if ($State.Notice -and -not $State.Notice.Failed -and -not $Sync.Cancel) { $State.Notice } }
         if ($j.Then) { & $j.Then $result }
         Update-Bar
     }
@@ -1621,7 +1700,7 @@ function Get-Picked([string]$Page) {
     })
 }
 function Show-Bar([string]$Text, [string]$No, [string]$Yes, [bool]$Restore, [bool]$Track) {
-    $UI.Bar.Visibility = 'Visible'; $UI.BarText.Text = $Text
+    Show-Smooth 'Bar' 18; Update-DoneMark; $UI.BarText.Text = $Text
     $UI.BarNo.Content = $No; $UI.BarYes.Content = $Yes
     $UI.BarNo.Visibility       = if ($No)      { 'Visible' } else { 'Collapsed' }
     $UI.BarYes.Visibility      = if ($Yes)     { 'Visible' } else { 'Collapsed' }
@@ -1632,7 +1711,7 @@ function Show-Bar([string]$Text, [string]$No, [string]$Yes, [bool]$Restore, [boo
 function Update-Bar {
     if ($Sync.Busy) {
         $text = $Sync.Status
-        if ($Sync.Steps) { $text += " ($($Sync.Step) of $($Sync.Steps))"; $UI.BarFill.Width = 260 * [Math]::Max(0, $Sync.Step - 1) / $Sync.Steps }
+        if ($Sync.Steps) { $text += " ($($Sync.Step) of $($Sync.Steps))"; Set-Progress (260 * [Math]::Max(0, $Sync.Step - 1) / $Sync.Steps) }
         $no = 'Stop after this step'; if ($Sync.Cancel) { $no = 'Stopping' }
         if (-not $Sync.Steps) { $no = '' }
         Show-Bar $text $no '' $false ([bool]$Sync.Steps)
@@ -1657,9 +1736,9 @@ function Update-Bar {
         if (@($State.Notice.Undo).Count -and $State.Notice.Undo) { $UI.BarUndo.Visibility = 'Visible' }
         return
     }
-    if ($State.Page -notin 'Tweaks', 'Nvidia', 'Apps', 'Remove', 'Clean') { $UI.Bar.Visibility = 'Collapsed'; return }
+    if ($State.Page -notin 'Tweaks', 'Nvidia', 'Apps', 'Remove', 'Clean') { Hide-Smooth 'Bar'; return }
     $n = @(Get-Picked $State.Page).Count
-    if (-not $n) { $UI.Bar.Visibility = 'Collapsed'; return }
+    if (-not $n) { Hide-Smooth 'Bar'; return }
     switch ($State.Page) {
         'Tweaks' { Show-Bar "$(Get-Plural $n 'change') ready" 'Discard' 'Apply changes' $true $false }
         'Nvidia' { Show-Bar "$(Get-Plural $n 'change') ready" 'Discard' 'Apply changes' $true $false }
@@ -1858,10 +1937,12 @@ function Show-Review($Changes) {
     $UI.ReviewSub.Text = 'A restore point is made first, and you can undo this afterwards.'
     if (@($Changes | Where-Object { $_.Picks }).Count) { $UI.ReviewSub.Text += ' Reopen any running games to see the NVIDIA changes.' }
     $State.Review = $Changes
-    $UI.ReviewScroll.ScrollToTop(); $UI.Review.Visibility = 'Visible'; [void]$UI.ReviewYes.Focus()
+    $UI.ReviewScroll.ScrollToTop(); Show-Smooth 'Review' 0
+    foreach ($p in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { Move-Smooth $UI.ReviewScale $p 0.95 1 220 }
+    [void]$UI.ReviewYes.Focus()
 }
 function Close-Review([bool]$Go) {
-    $changes = $State.Review; $State.Review = $null; $UI.Review.Visibility = 'Collapsed'
+    $changes = $State.Review; $State.Review = $null; Hide-Smooth 'Review'
     if ($Go -and $changes) { Start-Tweaks $changes $true }
 }
 function Initialize-Apps {
@@ -1970,12 +2051,15 @@ function Select-Recommended { foreach ($t in $Tweaks) { if ($t.Rec -and $Boxes.T
 function Update-Chart {
     $cpu = [GlintNative]::Cpu(); $mem = [GlintNative]::Mem()
     $History.Cpu.Add($cpu); $History.Mem.Add($mem)
-    foreach ($l in $History.Cpu, $History.Mem) { if ($l.Count -gt 61) { $l.RemoveAt(0) } }
+    foreach ($l in $History.Cpu, $History.Mem) { if ($l.Count -gt 62) { $l.RemoveAt(0) } }
     if ($State.Page -ne 'Overview' -or $Window.WindowState -eq 'Minimized') { return }
     $UI.CpuNow.Text = '{0:N0}%' -f $cpu; $UI.MemNow.Text = '{0:N0}%' -f $mem
     $w = $UI.Chart.ActualWidth; $h = $UI.Chart.ActualHeight
     if ($w -le 0) { return }
     $inv = [Globalization.CultureInfo]::InvariantCulture
+    $UI.Chart.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect 0, -14, ($w + 1), ($h + 14))
+    # a short glide each second, not a constant one, so the graph stays cheap to draw; none while you are in another window
+    if ($Motion -and $Window.IsActive -and $History.Cpu.Count -gt 1) { Move-Smooth $UI.ChartX $Slide.X ($w / 60) 0 400 0 30 }
     foreach ($id in 'Cpu', 'Mem') {
         $list = $History[$id]; $px = 0; $py = 0; $path = New-Object Text.StringBuilder
         for ($i = 0; $i -lt $list.Count; $i++) {
@@ -1991,6 +2075,9 @@ function Update-Chart {
     }
 }
 function Show-Page([string]$Name) {
+    $row = 0; foreach ($b in $UI.NavOverview.Parent.Children) { if ($b.Name -eq "Nav$Name") { break }; if ($b.Visibility -eq 'Visible') { $row++ } }
+    Move-Smooth $UI.NavY $Slide.Y $UI.NavY.Y (44 * $row) 260
+    if ($Name -ne $State.Page) { Enter-Smooth $UI["Page$Name"] 12 240 }
     $State.Page = $Name
     if (-not $Sync.Busy) { $State.Notice = $null }
     $State.Confirm = $false
@@ -2151,12 +2238,14 @@ $UI.UndoAllBtn.Add_Click({
 })
 $UI.RestoreBtn.Add_Click({ Start-Process (Join-Path $env:SystemRoot 'System32\rstrui.exe') })
 $UI.TweakSearch.Add_TextChanged({ Search-List $UI.TweakList $UI.TweakSearch.Text $State.Tab })
-foreach ($n in 'Speed', 'Graphics', 'Privacy', 'Desktop', 'Disk') { $UI["Tab$n"].Add_Checked({ $State.Tab = $this.Tag; $UI.TweakSearch.Text = ''; Search-List $UI.TweakList '' $State.Tab; $UI.TweakScroll.ScrollToTop() }) }
+foreach ($n in 'Speed', 'Graphics', 'Privacy', 'Desktop', 'Disk') { $UI["Tab$n"].Add_Checked({ $State.Tab = $this.Tag; $UI.TweakSearch.Text = ''; Search-List $UI.TweakList '' $State.Tab; $UI.TweakScroll.ScrollToTop(); Enter-Smooth $UI.TweakList 8 200 }) }
 $UI.AppSearch.Add_TextChanged({ Search-List $UI.AppList $UI.AppSearch.Text '' })
 $UI.RecBtn.Add_Click({ Select-Recommended })
 $UI.LogBtn.Add_Click({ if (Test-Path -LiteralPath $LogFile) { Start-Process notepad.exe "`"$LogFile`"" } })
 $Window.Add_SourceInitialized({ [GlintNative]::Frame((New-Object Windows.Interop.WindowInteropHelper $Window).Handle) })
 $Window.Add_Loaded({ [void]$Window.Dispatcher.BeginInvoke([Action]{ [GlintNative]::Reveal((New-Object Windows.Interop.WindowInteropHelper $Window).Handle) }) })
+if ($Motion) { $UI.Logo.Opacity = 0 }
+$Window.Add_ContentRendered({ Start-LogoGlint })
 $Window.Dispatcher.Add_UnhandledException({
     $_.Handled = $true
     Write-Log "Interface error: $($_.Exception.GetBaseException().Message)"

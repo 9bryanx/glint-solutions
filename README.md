@@ -20,6 +20,10 @@ These cannot be undone from the app: cleaned-up files, removed apps (reinstall t
 
 It does not turn off Defender, Windows Update or the firewall, and has no RAM or registry cleaner. It collects nothing and sends nothing. Installing or updating apps uses Microsoft's winget, which goes online.
 
+## Animations
+
+They follow **Animation effects** in Windows Settings (Accessibility > Visual effects). Turn that off and reopen the app to have none. They are also off on PCs without graphics acceleration.
+
 ## Change it
 
 Everything is in `Glint.ps1`: name and data at the top, then the engine, the interface, and the code that joins them. To add a tweak, copy an entry in `$Tweaks`; undo needs no extra code. The NVIDIA page, with every option and what **Maximize FPS** picks, is in `$NvidiaSettings`. Then build the .exe with PowerShell 7 on Windows:
